@@ -95,12 +95,12 @@ export function drawScene(ctx, g, W, H, time) {
       // Aura ring behind the portrait.
       const pulse = 1 + Math.sin(time * 2.2) * 0.05;
       const aura = ctx.createRadialGradient(e.x, e.y, 20, e.x, e.y, 190 * pulse);
-      aura.addColorStop(0, 'rgba(255,95,210,.34)');
-      aura.addColorStop(0.6, 'rgba(196,77,255,.16)');
+      aura.addColorStop(0, 'rgba(255,95,210,.22)');
+      aura.addColorStop(0.6, 'rgba(196,77,255,.10)');
       aura.addColorStop(1, 'rgba(196,77,255,0)');
       ctx.save(); ctx.globalCompositeOperation = 'lighter';
       ctx.fillStyle = aura; ctx.beginPath(); ctx.arc(e.x, e.y, 190 * pulse, 0, 6.29); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,95,210,.75)'; ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(255,95,210,.55)'; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.arc(e.x, e.y, 132 * pulse, 0, 6.29); ctx.stroke();
       ctx.restore();
       const artImg = typeof e.art === 'string' ? g.images[e.art] : e.art;
@@ -109,7 +109,7 @@ export function drawScene(ctx, g, W, H, time) {
       ctx.globalCompositeOperation = 'lighter';
       if (artImg) {
         ctx.filter = `brightness(0.88) hue-rotate(${e.tint || 0}deg)`;
-        ctx.drawImage(artImg, -125, -250, 250, 500);
+        ctx.drawImage(artImg, -115, -230, 230, 460);
         ctx.filter = 'none';
       } else {
         ctx.fillStyle = '#ff5fd2';

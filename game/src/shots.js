@@ -3,6 +3,7 @@
 // These are real renders of the game's own code: same loop, same HUD, fixed state.
 
 import { freshState, groveForWave, bossForWave } from './state.js';
+import { nextWaveLabel } from './waves.js';
 
 /** Stage the game for a screenshot. `g` is the game object from main.js. */
 export function stageShot(g, shot, W, H) {
@@ -20,6 +21,7 @@ export function stageShot(g, shot, W, H) {
     s.score = 9410; s.best = 9410; s.wave = 3; s.time = 214; s.fuel = 71;
     s.combo = 11; s.petals = 9; s.kills = 26; s.grazes = 12; s.waveLeft = 6; s.waveTotal = 34;
     s.groveName = 'Moonpetal Grove';
+    g.grove = groveForWave(3);
     seedField(g, 'play', W, H);
     g.banner = { big: 'WAVE 3 — FRENZY', sub: 'Thornwasps at the lantern · graze them CLOSE for +25', until: 1e9 };
     g.grazeFlash = true;
@@ -32,6 +34,8 @@ export function stageShot(g, shot, W, H) {
     s.combo = 14; s.petals = 9; s.kills = 104; s.grazes = 21; s.waveLeft = 1; s.waveTotal = 31;
     s.groveName = groveForWave(10).name;
     s.boss = boss.name; s.bossName = boss.name; s.bossHp = 812; s.bossMax = 1500;
+    g.grove = groveForWave(10);
+    document.getElementById('hud-nextwave').innerHTML = nextWaveLabel(11);
     seedField(g, 'boss', W, H);
     g.banner = { big: 'BOSS: THORN QUEEN', sub: '1,500 HP · thorn-fan pattern · fel it for +1,000', until: 1e9 };
     return;
@@ -41,6 +45,7 @@ export function stageShot(g, shot, W, H) {
   s.score = 7925; s.best = 7925; s.wave = 11; s.time = 612; s.fuel = 0; s.lives = 0;
   s.combo = 0; s.bestCombo = 11; s.petals = 11; s.kills = 143; s.grazes = 37; s.shots = 812; s.hits = 611;
   s.groveName = 'Gloomwood';
+  g.grove = groveForWave(11);
   s.history = [
     { wave: 1, score: 420, kills: 9, petals: 3 },
     { wave: 2, score: 980, kills: 14, petals: 4 },
@@ -133,7 +138,7 @@ function seedField(g, shot, W, H) {
   if (shot === 'boss') {
     const boss = bossForWave(10);
     g.enemies = [
-      { kind: 'boss', name: boss.name, x: cx + 120, y: 260, r: 88, hp: 812, maxHp: 1500, t: 1.0, flash: 0, art: boss.art, tint: boss.tint, pattern: boss.pattern },
+      { kind: 'boss', name: boss.name, x: cx + 120, y: 300, r: 88, hp: 812, maxHp: 1500, t: 1.0, flash: 0, art: boss.art, tint: boss.tint, pattern: boss.pattern },
       { kind: 'wasp', x: cx - 320, y: 200, r: 22, hp: 30, maxHp: 30, t: 0.7, flash: 0, art: 'enemy-wasp.png' },
       { kind: 'bat', x: cx - 180, y: 160, r: 20, hp: 20, maxHp: 20, t: 1.9, flash: 0, art: 'enemy-bat.png' },
       { kind: 'wasp', x: cx + 330, y: 180, r: 22, hp: 30, maxHp: 30, t: 2.5, flash: 0, art: 'enemy-wasp.png' },
