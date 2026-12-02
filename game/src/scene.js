@@ -1,249 +1,288 @@
-// scene.js — the canvas renderer: grove, moth, enemies, bolts, numbers.
-// One job: paint every frame of the game, dense and luminous.
-// v4: the backdrop is illustration per phase and per grove — the title
-// screen flies over the lantern painting, the game-over screen over the
-// dying forest, Spore Hollow and Ember Canopy over the ember grove.
+// SPDX-License-Identifier: MIT
+// MOTHLIGHT v4 — canvas renderer. Draws the grove, the moth, the foes,
+// the boss and every floating score note on the 1280x640 scene canvas.
+// The DOM panels live in hud.js; this file only paints pixels.
 
-/** Load every sprite. Missing files resolve to null and are drawn as shapes. */
-export function loadImages(files) {
+import { VIEW_W, VIEW_H } from './state.js';
+
+const ASSETS = {
+  bgTitle: 'bg-title.jpg',
+  bgGrove: 'bg-grove.jpg',
+  bgEmber: 'bg-ember.jpg',
+  bgOver: 'bg-over.jpg',
+  thornQueen: 'boss-thornqueen.png',
+  gloomshroom: 'boss-gloomshroom.png',
+  mothEater: 'boss-motheater.jpg',
+  mothHero: 'moth-hero.png',
+  wasp: 'enemy-wasp.png',
+  bat: 'enemy-bat.png',
+  wisp: 'companion-wisp.png',
+  orb: 'orb-moonpetal.png',
+  lantern: 'powerup-lantern.png',
+};
+
+/** Load every illustration. A missing file resolves to null, never hangs. */
+export function loadImages() {
   const out = {};
-  const jobs = Object.entries(files).map(([key, src]) => new Promise((resolve) => {
+  const jobs = Object.entries(ASSETS).map(([key, file]) => new Promise((done) => {
     const img = new Image();
-    img.onload = () => { out[key] = img; resolve(); };
-    img.onerror = () => { out[key] = null; resolve(); };
-    img.src = src;
+    img.onload = () => { out[key] = img; done(); };
+    img.onerror = () => { out[key] = null; done(); };
+    img.src = `assets/${file}`;
   }));
   return Promise.all(jobs).then(() => out);
 }
 
-/** Draw a sprite additively (black in the file adds nothing) or as a glow shape. */
-function drawSprite(ctx, img, x, y, size, rot, tint) {
+/** Deterministic 0..1 hash for a small integer — stable firefly placement. */
+function hash01(n) {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+function cover(ctx, img) {
+  const scale = Math.max(VIEW_W / img.width, VIEW_H / img.height);
+  const w = img.width * scale;
+  const h = img.height * scale;
+  ctx.drawImage(img, (VIEW_W - w) / 2, (VIEW_H - h) / 2, w, h);
+}
+
+function glowDot(ctx, x, y, r, color, alpha) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, color);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+/** Draw an illustration whose file has an opaque black background: the
+    'screen' blend drops the black and keeps only the lit creature. */
+function drawLit(ctx, img, x, y, w, h) {
   ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(rot);
-  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalCompositeOperation = 'screen';
+  ctx.drawImage(img, x, y, w, h);
+  ctx.restore();
+}
+
+/** Paint the backdrop plus drifting fireflies for the current grove. */
+function paintBackdrop(ctx, st, imgs, now) {
+  const key = { 'bg-title.jpg': 'bgTitle', 'bg-grove.jpg': 'bgGrove', 'bg-ember.jpg': 'bgEmber', 'bg-over.jpg': 'bgOver' }[st.bg] || 'bgGrove';
+  const img = imgs[key];
   if (img) {
-    if (tint) ctx.filter = `hue-rotate(${tint}deg)`;
-    ctx.drawImage(img, -size / 2, -size / 2, size, size);
-    ctx.filter = 'none';
+    cover(ctx, img);
   } else {
-    ctx.fillStyle = '#ff9d2e';
-    ctx.beginPath(); ctx.arc(0, 0, size / 2, 0, 6.29); ctx.fill();
+    const g = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+    g.addColorStop(0, '#0a1428');
+    g.addColorStop(1, '#04060c');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   }
-  ctx.restore();
+  // A thin dark wash so the DOM panels stay readable over bright art.
+  ctx.fillStyle = 'rgba(4,6,12,0.18)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+  // Fireflies: 26 dots that drift slowly across the grove.
+  for (let i = 0; i < 26; i++) {
+    const fx = (hash01(i * 3 + 1) * VIEW_W + now * (6 + hash01(i) * 10)) % VIEW_W;
+    const fy = 90 + hash01(i * 5 + 2) * 430 + Math.sin(now * 0.7 + i) * 14;
+    const tw = 0.35 + 0.45 * Math.abs(Math.sin(now * 1.3 + i * 2.1));
+    glowDot(ctx, fx, fy, 5 + hash01(i * 7) * 5, '#ffe9a8', tw);
+  }
 }
 
-/** Pick the illustrated backdrop for this frame. */
-function backdropFor(g) {
-  if (g.state.phase === 'title') return g.images['bg-title.jpg'];
-  if (g.state.phase === 'over') return g.images['bg-over.jpg'];
-  return g.images[g.grove.bg] || g.images['bg-grove.jpg'];
+/** Moonpetal pickups: a glowing orb with a soft halo. */
+function paintOrbs(ctx, st, imgs) {
+  for (const o of st.orbs) {
+    glowDot(ctx, o.x, o.y, 26, 'rgba(110,231,255,0.55)', 0.8);
+    if (imgs.orb) drawLit(ctx, imgs.orb, o.x - 11, o.y - 11, 22, 22);
+    else { ctx.fillStyle = '#6ee7ff'; ctx.beginPath(); ctx.arc(o.x, o.y, 8, 0, Math.PI * 2); ctx.fill(); }
+  }
 }
 
-/** The whole frame. `g` is the game object from main.js. */
-export function drawScene(ctx, g, W, H, time) {
-  const { state, moth, enemies, bullets, petals, floats, parts } = g;
-  const grove = g.grove;
-  // Backdrop: the illustrated grove, cover-fit, then the grove tint.
-  const bg = backdropFor(g);
-  if (bg) {
-    const s = Math.max(W / bg.width, H / bg.height);
-    const w = bg.width * s, h = bg.height * s;
-    ctx.drawImage(bg, (W - w) / 2, (H - h) / 2, w, h);
-  } else {
-    ctx.fillStyle = grove.sky; ctx.fillRect(0, 0, W, H);
-  }
-  ctx.fillStyle = grove.tint; ctx.fillRect(0, 0, W, H);
-
-  // Fireflies: slow drifting dots, additive — denser in v3 (90 + spore motes).
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 90; i++) {
-    const fx = ((i * 173.3 + time * 7) % (W + 40)) - 20;
-    const fy = 90 + ((i * 97.7) % (H - 200)) + Math.sin(time * 0.6 + i) * 9;
-    const a = 0.25 + 0.35 * Math.abs(Math.sin(time * 1.4 + i * 2.1));
-    ctx.fillStyle = `rgba(255,220,120,${a.toFixed(2)})`;
-    ctx.beginPath(); ctx.arc(fx, fy, 1.8, 0, 6.29); ctx.fill();
-  }
-  // Drifting spore motes: cyan embers that fill the dark gaps.
-  for (let i = 0; i < 14; i++) {
-    const mx = ((i * 251.7 + time * 11) % (W + 40)) - 20;
-    const my = 120 + ((i * 131.3) % (H - 260)) + Math.cos(time * 0.8 + i) * 12;
-    const a = 0.2 + 0.3 * Math.abs(Math.sin(time * 1.1 + i * 1.7));
-    ctx.fillStyle = `rgba(110,231,255,${a.toFixed(2)})`;
-    ctx.beginPath(); ctx.arc(mx, my, 2.6, 0, 6.29); ctx.fill();
-  }
-  ctx.restore();
-
-  // Moonpetals: small soft glowing dots (the orb sprite blows out white at
-  // additive blend, so petals are painted as radial glows instead).
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (const p of petals) {
-    const bob = Math.sin(time * 2 + p.seed) * 4;
-    const pg = ctx.createRadialGradient(p.x, p.y + bob, 0, p.x, p.y + bob, 16);
-    pg.addColorStop(0, 'rgba(190,240,255,.95)');
-    pg.addColorStop(0.35, 'rgba(110,231,255,.55)');
-    pg.addColorStop(1, 'rgba(110,231,255,0)');
-    ctx.fillStyle = pg;
-    ctx.beginPath(); ctx.arc(p.x, p.y + bob, 16, 0, 6.29); ctx.fill();
-  }
-  ctx.restore();
-
-  // Enemies, with a red flash when hit.
-  for (const e of enemies) {
-    if (e.kind === 'boss') {
-      // v3: the boss must READ as a boss — huge, bright, ringed, named.
-      // Aura ring behind the portrait.
-      const pulse = 1 + Math.sin(time * 2.2) * 0.05;
-      const aura = ctx.createRadialGradient(e.x, e.y, 20, e.x, e.y, 190 * pulse);
-      aura.addColorStop(0, 'rgba(255,95,210,.22)');
-      aura.addColorStop(0.6, 'rgba(196,77,255,.10)');
-      aura.addColorStop(1, 'rgba(196,77,255,0)');
-      ctx.save(); ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = aura; ctx.beginPath(); ctx.arc(e.x, e.y, 190 * pulse, 0, 6.29); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,95,210,.55)'; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(e.x, e.y, 132 * pulse, 0, 6.29); ctx.stroke();
-      ctx.restore();
-      const artImg = typeof e.art === 'string' ? g.images[e.art] : e.art;
+/** Thornwasps, sporebats and spore motes. Motes are drawn, not imaged. */
+function paintFoes(ctx, st, imgs, now) {
+  for (const f of st.foes) {
+    const bob = Math.sin(now * 2.2 + f.seed) * 4;
+    if (f.kind === 'mote') {
+      glowDot(ctx, f.x, f.y + bob, 22, 'rgba(125,255,154,0.5)', 0.9);
+      ctx.fillStyle = '#bfffd2';
+      ctx.beginPath();
+      ctx.arc(f.x, f.y + bob, 6 + Math.sin(now * 3 + f.seed) * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+    const img = f.kind === 'wasp' ? imgs.wasp : imgs.bat;
+    const size = f.kind === 'wasp' ? 52 : 46;
+    glowDot(ctx, f.x, f.y + bob, size * 0.7, f.kind === 'wasp' ? 'rgba(255,95,210,0.35)' : 'rgba(110,231,255,0.35)', 0.8);
+    if (img) {
       ctx.save();
-      ctx.translate(e.x, e.y);
-      ctx.globalCompositeOperation = 'lighter';
-      if (artImg) {
-        ctx.filter = `brightness(0.88) hue-rotate(${e.tint || 0}deg)`;
-        ctx.drawImage(artImg, -115, -230, 230, 460);
-        ctx.filter = 'none';
-      } else {
-        ctx.fillStyle = '#ff5fd2';
-        ctx.beginPath(); ctx.arc(0, 0, e.r, 0, 6.29); ctx.fill();
-      }
+      ctx.translate(f.x, f.y + bob);
+      ctx.rotate(Math.sin(now * 1.8 + f.seed) * 0.18);
+      ctx.globalCompositeOperation = 'screen';
+      ctx.drawImage(img, -size / 2, -size / 2, size, size);
       ctx.restore();
-      // Pulsing weak-point core at the chest.
-      const core = ctx.createRadialGradient(e.x, e.y + 30, 0, e.x, e.y + 30, 26);
-      core.addColorStop(0, 'rgba(255,255,255,.95)');
-      core.addColorStop(0.4, 'rgba(255,95,210,.8)');
-      core.addColorStop(1, 'rgba(255,95,210,0)');
-      ctx.save(); ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = core; ctx.beginPath(); ctx.arc(e.x, e.y + 30, 26, 0, 6.29); ctx.fill();
-      ctx.restore();
-      // Name plate under the boss, readable at a glance.
-      ctx.save(); ctx.textAlign = 'center';
-      ctx.font = '900 22px "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = '#ff5fd2'; ctx.shadowColor = 'rgba(255,95,210,.9)'; ctx.shadowBlur = 14;
-      ctx.fillText((e.name || 'BOSS').toUpperCase(), e.x, e.y + 150);
-      ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = '#fff';
-      ctx.fillText(`${Math.max(0, Math.round(e.hp || state.bossHp))} / ${Math.round(e.maxHp || state.bossMax)} HP · ${(e.pattern || 'thorn-fan').toUpperCase()}`, e.x, e.y + 172);
-      ctx.restore();
-      if (e.flash > 0) {
-        ctx.save(); ctx.globalAlpha = Math.min(0.35, e.flash);
-        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 6.29); ctx.fill(); ctx.restore();
-      }
-      continue;
-    }
-    if (e.kind === 'spore') {
-      // Spore motes: cyan glow dots with a ring, never the white orb sprite.
-      const sg = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, 22);
-      sg.addColorStop(0, 'rgba(220,250,255,.9)');
-      sg.addColorStop(0.4, 'rgba(110,231,255,.5)');
-      sg.addColorStop(1, 'rgba(110,231,255,0)');
-      ctx.save(); ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(e.x, e.y, 22, 0, 6.29); ctx.fill();
-      ctx.strokeStyle = 'rgba(110,231,255,.8)'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(e.x, e.y, 9, 0, 6.29); ctx.stroke();
-      ctx.restore();
-      continue;
-    }
-    const size = e.r * 3.4;
-    const artKey = ENEMY_ART[e.kind] ?? 'enemy-wasp.png';
-    const artImg = typeof artKey === 'string' ? g.images[artKey] : artKey;
-    drawSprite(ctx, artImg, e.x, e.y, size, e.kind === 'bat' ? Math.sin(e.t * 6) * 0.2 : 0, e.tint || 0);
-    if (e.flash > 0) {
-      ctx.save(); ctx.globalAlpha = Math.min(0.35, e.flash);
-      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 6.29); ctx.fill(); ctx.restore();
-    }
-    if (e.elite) {
-      ctx.save(); ctx.strokeStyle = '#ff5fd2'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 6, 0, 6.29); ctx.stroke(); ctx.restore();
-    }
-    // Small HP bar over damaged foes.
-    if (e.hp < e.maxHp && e.kind !== 'boss') {
-      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(e.x - 18, e.y - e.r - 10, 36, 4);
-      ctx.fillStyle = '#ff5fd2'; ctx.fillRect(e.x - 18, e.y - e.r - 10, 36 * (e.hp / e.maxHp), 4);
-    }
-  }
-
-  // Bullets: foe spores magenta, own bolts gold.
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (const b of bullets) {
-    if (b.foe) {
-      ctx.fillStyle = '#ff5fd2';
-      ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 6.29); ctx.fill();
-      ctx.fillStyle = 'rgba(255,95,210,.35)';
-      ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 2.1, 0, 6.29); ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 0.45, 0, 6.29); ctx.fill();
     } else {
-      ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 3; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(b.x - b.vx * 0.03, b.y - b.vy * 0.03); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.fillStyle = f.kind === 'wasp' ? '#ff5fd2' : '#6ee7ff';
+      ctx.beginPath();
+      ctx.arc(f.x, f.y + bob, size / 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Elite foes wear a thin gold ring.
+    if (f.elite) {
+      ctx.strokeStyle = 'rgba(245,197,66,0.9)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y + bob, size / 2 + 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // Small HP pip above damaged foes.
+    if (f.hp < f.max) {
+      ctx.fillStyle = 'rgba(255,255,255,0.25)';
+      ctx.fillRect(f.x - 16, f.y + bob - size / 2 - 9, 32, 4);
+      ctx.fillStyle = '#ff5fd2';
+      ctx.fillRect(f.x - 16, f.y + bob - size / 2 - 9, 32 * (f.hp / f.max), 4);
     }
   }
-  // Particles: sparks and embers.
-  for (const p of parts) {
+}
+
+/** The boss: huge portrait, thorn aura ring, live name plate. */
+function paintBoss(ctx, st, imgs, now) {
+  const b = st.boss;
+  if (!b) return;
+  const img = { 'boss-thornqueen.png': imgs.thornQueen, 'boss-gloomshroom.png': imgs.gloomshroom, 'boss-motheater.jpg': imgs.mothEater }[b.img] || null;
+  const pulse = 1 + Math.sin(now * 1.6) * 0.03;
+  const size = b.r * 2 * pulse;
+  glowDot(ctx, b.x, b.y, b.r * 1.5, 'rgba(255,95,210,0.4)', 0.85);
+  ctx.strokeStyle = 'rgba(255,95,210,0.65)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(b.x, b.y, b.r * 1.08, 0, Math.PI * 2);
+  ctx.stroke();
+  if (img) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(img, b.x - size / 2, b.y - size / 2, size, size);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = '#c44dff';
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Name plate under the boss, matching the staged shot.
+  ctx.textAlign = 'center';
+  ctx.font = '900 26px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#ff5fd2';
+  ctx.shadowColor = 'rgba(255,95,210,0.8)';
+  ctx.shadowBlur = 14;
+  ctx.fillText(b.name.toUpperCase(), b.x, b.y + b.r + 34);
+  ctx.shadowBlur = 0;
+  ctx.font = '700 15px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(`${Math.max(0, Math.ceil(b.hp))} / ${b.max} HP · ${b.pattern.toUpperCase().replace('-', ' ')}`, b.x, b.y + b.r + 56);
+  ctx.textAlign = 'left';
+}
+
+/** The keeper's moth, its wisp ally, bolts and enemy bullets. */
+function paintMoth(ctx, st, imgs, now) {
+  const m = st.moth;
+  if (st.wisp) {
+    const wx = m.x + Math.cos(now * 2.4) * 44;
+    const wy = m.y + Math.sin(now * 2.4) * 30 - 12;
+    glowDot(ctx, wx, wy, 18, 'rgba(255,233,168,0.6)', 0.9);
+    if (imgs.wisp) drawLit(ctx, imgs.wisp, wx - 12, wy - 12, 24, 24);
+  }
+  const flap = Math.sin(now * 9) * 0.06;
+  glowDot(ctx, m.x, m.y, 46, 'rgba(245,197,66,0.45)', 0.9);
+  if (imgs.mothHero) {
+    ctx.save();
+    ctx.translate(m.x, m.y);
+    ctx.rotate(flap + (m.aim + Math.PI / 2) * 0.25);
+    ctx.globalCompositeOperation = 'screen';
+    ctx.drawImage(imgs.mothHero, -26, -26, 52, 52);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = '#f5c542';
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, 16, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Brief shield ring right after a dash.
+  if (m.dashCd > 0.4) {
+    ctx.strokeStyle = 'rgba(110,231,255,0.7)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, 30, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // Low-fuel warning: a pulsing red ring when the lantern is nearly dry.
+  if (st.fuel < 25 && st.mode === 'play') {
+    ctx.strokeStyle = `rgba(255,107,107,${0.45 + 0.35 * Math.sin(now * 5)})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, 38, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+function paintShots(ctx, st) {
+  for (const b of st.bolts) {
+    ctx.strokeStyle = '#ffe9a8';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(b.x - b.vx * 0.03, b.y - b.vy * 0.03);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    glowDot(ctx, b.x, b.y, 7, 'rgba(245,197,66,0.8)', 0.9);
+  }
+  for (const s of st.foeShots) {
+    glowDot(ctx, s.x, s.y, 12, 'rgba(255,95,210,0.7)', 0.95);
+    ctx.fillStyle = '#ffd7f2';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const p of st.sparks) {
     ctx.globalAlpha = Math.max(0, p.life / p.max);
     ctx.fillStyle = p.color;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.29); ctx.fill();
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
-  ctx.restore(); ctx.globalAlpha = 1;
-
-  // The moth: glowing hero sprite, tinted by the chosen moth; invulnerable
-  // moths blink; dashes leave a bright trail.
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  const mglow = ctx.createRadialGradient(moth.x, moth.y, 0, moth.x, moth.y, 70);
-  mglow.addColorStop(0, 'rgba(255,220,120,.5)');
-  mglow.addColorStop(1, 'rgba(255,220,120,0)');
-  ctx.fillStyle = mglow; ctx.beginPath(); ctx.arc(moth.x, moth.y, 70, 0, 6.29); ctx.fill();
-  if (moth.invuln <= 0 || Math.floor(time * 12) % 2 === 0) {
-    drawSprite(ctx, g.images['moth-hero.png'], moth.x, moth.y, 64, Math.sin(time * 3) * 0.07, moth.tint || 0);
-  }
-  if (moth.dashT > 0) {
-    ctx.strokeStyle = 'rgba(255,220,120,.55)'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(moth.x - moth.vx * 0.12, moth.y - moth.vy * 0.12); ctx.lineTo(moth.x, moth.y); ctx.stroke();
-  }
-  ctx.restore();
-
-  // The wisp ally: a small cyan lantern orb orbiting the moth.
-  if (g.wisp) {
-    const wx = moth.x + Math.cos(time * 2.4) * 46;
-    const wy = moth.y + Math.sin(time * 2.4) * 30 - 14;
-    drawSprite(ctx, g.images['companion-wisp.png'], wx, wy, 30, 0, 0);
-    ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = 'rgba(110,231,255,.5)';
-    ctx.beginPath(); ctx.arc(wx, wy, 5, 0, 6.29); ctx.fill();
-    ctx.restore();
-  }
-
-  // Floating score text.
-  ctx.save(); ctx.textAlign = 'center';
-  ctx.font = '900 15px "Segoe UI", system-ui, sans-serif';
-  for (const f of floats) {
-    ctx.globalAlpha = Math.max(0, f.life / f.max);
+  ctx.textAlign = 'center';
+  for (const f of st.floats) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, f.life / 0.5));
+    ctx.font = `900 ${f.big ? 22 : 16}px "Segoe UI", system-ui, sans-serif`;
     ctx.fillStyle = f.color;
-    ctx.fillText(f.txt, f.x, f.y - (1 - f.life / f.max) * 26);
+    ctx.shadowColor = f.color;
+    ctx.shadowBlur = 10;
+    ctx.fillText(f.text, f.x, f.y);
+    ctx.shadowBlur = 0;
   }
-  ctx.restore(); ctx.globalAlpha = 1;
-
-  // Vignette: keeps the edges rich so no corner looks empty.
-  const vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, H * 0.95);
-  vg.addColorStop(0, 'rgba(0,0,0,0)');
-  vg.addColorStop(1, 'rgba(2,4,10,.55)');
-  ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
-  if (g.grazeFlash) { // one-frame white flash on a graze (cleared by main.js)
-    ctx.fillStyle = 'rgba(255,255,255,.07)'; ctx.fillRect(0, 0, W, H);
-  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
 }
 
-/** Enemy kind → sprite file. Boss art is per-boss in state.js, not here. */
-export const ENEMY_ART = {
-  wasp: 'enemy-wasp.png',
-  bat: 'enemy-bat.png',
-  spore: 'orb-moonpetal.png',
-};
+/** One frame. `now` is seconds; shot mode passes a fixed value so the
+    staged scene never drifts between capture and screenshot. */
+export function drawScene(ctx, st, imgs, now) {
+  ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+  paintBackdrop(ctx, st, imgs, now);
+  paintOrbs(ctx, st, imgs);
+  paintFoes(ctx, st, imgs, now);
+  paintBoss(ctx, st, imgs, now);
+  if (st.mode !== 'over') paintMoth(ctx, st, imgs, now);
+  paintShots(ctx, st);
+  // Soft vignette so the rails read over any backdrop.
+  const v = ctx.createRadialGradient(640, 320, 260, 640, 320, 720);
+  v.addColorStop(0, 'rgba(0,0,0,0)');
+  v.addColorStop(1, 'rgba(2,4,10,0.5)');
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+}

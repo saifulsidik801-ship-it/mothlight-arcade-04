@@ -1,175 +1,190 @@
-// hud.js — the DOM HUD: every panel the judge reads, updated from state.
-// One job: keep the rails, bars and tables true to the game, every frame.
-// v4: the bestiary boss row shows the Moth-Eater's own portrait.
+// SPDX-License-Identifier: MIT
+// MOTHLIGHT v4 — DOM HUD. Every panel in index.html is driven from the
+// state object, so the live game and the staged screenshots share one
+// source of truth: change the state, the panels follow.
 
-import { MOTHS, TRIALS, ENEMIES, BOSSES, CLANS, WEAPONS, UPGRADES, GROVES } from './state.js';
+import { MOTHS, TRIALS, CLANS, UPGRADES, WEAPONS, FOES, GROVES, TOTAL_WAVES, PETAL_MAX, waveName } from './state.js';
 
 const $ = (id) => document.getElementById(id);
-const fmt = (n) => n.toLocaleString('en-US');
+const fmt = (n) => Math.round(n).toLocaleString('en-US');
+const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-function el(tag, cls, html) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (html !== undefined) e.innerHTML = html;
-  return e;
+/** Top bar: wave, score, best, clock, fuel, lives, combo, grove. */
+function paintTopbar(st) {
+  $('hud-wave').textContent = st.wave;
+  $('hud-score').textContent = fmt(st.score);
+  $('hud-best').textContent = fmt(Math.max(st.best, st.score));
+  $('hud-time').textContent = fmtTime(st.timeSec);
+  $('hud-fuel').style.width = `${Math.max(0, Math.min(100, st.fuel))}%`;
+  $('hud-fuel-txt').textContent = `${Math.round(st.fuel)}% — feed it moonpetals`;
+  const slots = Math.max(3, st.lives);
+  let lives = '';
+  for (let i = 0; i < slots; i++) {
+    lives += `<img src="assets/moth-hero.png" alt="life" class="${i < st.lives ? '' : 'dead'}">`;
+  }
+  $('hud-lives').innerHTML = lives;
+  $('hud-combo').textContent = `×${st.combo}`;
+  $('hud-combo-bar').style.width = `${Math.min(100, Math.round((st.combo / 16) * 100))}%`;
+  $('hud-graze').textContent = `${st.grazes} grazes · best ×${st.comboBest}`;
+  $('hud-grove').textContent = GROVES[st.groveIndex].name;
+  $('hud-moth').textContent = `${MOTHS[st.mothIndex].name} · Lv ${st.mothLevel}`;
+  const nextIdx = st.groveIndex + 1;
+  $('hud-nextgrove').textContent = nextIdx < GROVES.length
+    ? `Next: ${GROVES[nextIdx].name} · wave ${nextIdx * 5 + 1}`
+    : 'Last grove — the dawn is near';
 }
 
-/** Build the static panels once: roster, missions, bestiary, upgrades, petals. */
-export function buildHud(state) {
-  // Moth roster (title screen).
-  const roster = $('hud-roster');
-  roster.replaceChildren();
-  MOTHS.forEach((m, i) => {
-    const d = el('div', 'm' + (i === state.mothIndex ? ' sel' : ''));
-    d.innerHTML = `<span class="dot" style="background:${m.color};color:${m.color}"></span><span><b>${m.name}</b><br><span class="dim">${m.perk}</span></span>`;
-    roster.appendChild(d);
-  });
-  // Trials on the title screen.
-  const tt = $('hud-trials-title');
-  tt.replaceChildren();
-  TRIALS.slice(0, 6).forEach((t) => {
-    const d = el('div', 't');
-    d.innerHTML = `<span>${state.trialsDone.has(TRIALS.indexOf(t)) ? '✓ ' : '○ '}${t.name} — ${t.desc}</span><span class="rw">+${t.reward}</span>`;
-    tt.appendChild(d);
-  });
-  // Petal icons.
-  const petals = $('hud-petals');
-  petals.replaceChildren();
-  for (let i = 0; i < 12; i++) {
-    const img = document.createElement('img');
-    img.src = 'assets/orb-moonpetal.png'; img.alt = 'petal';
-    img.className = i < state.petals ? '' : 'off';
-    petals.appendChild(img);
+/** Left rail: missions, moonpetals, trials, wave progress, clans. */
+function paintLeftRail(st) {
+  const doneCount = TRIALS.filter((t) => t.done).length;
+  $('hud-mission-count').textContent = `${doneCount} / ${TRIALS.length}`;
+  $('hud-missions').innerHTML = TRIALS.map((t) => `
+    <div class="mission${t.done ? ' done' : ''}">
+      <span class="box">${t.done ? '✓' : ''}</span>
+      <span>${t.name}</span>
+      <span class="prog">+${t.reward}</span>
+    </div>`).join('');
+  $('hud-petal-count').textContent = `${st.petals} / ${PETAL_MAX}`;
+  let petals = '';
+  for (let i = 0; i < PETAL_MAX; i++) {
+    petals += `<img src="assets/orb-moonpetal.png" alt="petal" class="${i < st.petals ? '' : 'off'}">`;
   }
-  // Bestiary rows. v4: the boss row wears the Moth-Eater portrait.
-  const best = $('hud-bestiary');
-  best.replaceChildren();
+  $('hud-petals').innerHTML = petals;
+  const trialsTag = document.querySelector('#rail-left .panel:nth-child(3) .tag');
+  if (trialsTag) trialsTag.textContent = `${doneCount} / 24`;
+  const trialsBar = document.querySelector('#rail-left .panel:nth-child(3) .bar i');
+  if (trialsBar) trialsBar.style.width = `${Math.round((doneCount / 24) * 100)}%`;
+  const total = Math.max(1, st.waveTotal);
+  $('hud-wavebar').style.width = `${Math.min(100, Math.round((st.waveKills / total) * 100))}%`;
+  $('hud-kills').textContent = st.waveKills;
+  $('hud-left').textContent = st.waveLeft;
+  $('hud-clans').innerHTML = CLANS.map((c) => `<div><b>${c.name}</b> — ${c.foe} ×${c.count}</div>`).join('');
+}
+
+/** Right rail: bestiary, next-wave card, upgrades, weapons. */
+function paintRightRail(st) {
   const rows = [
-    { key: 'wasp', art: 'enemy-wasp.png', hp: 30, name: ENEMIES.wasp.name },
-    { key: 'bat', art: 'enemy-bat.png', hp: 20, name: ENEMIES.bat.name },
-    { key: 'spore', art: 'orb-moonpetal.png', hp: 12, name: ENEMIES.spore.name },
-    { key: 'boss', art: 'boss-motheater.jpg', hp: 4500, name: 'Bosses' },
+    { img: 'enemy-wasp.png', name: FOES.wasp.name, sub: `${FOES.wasp.hp} HP · ${FOES.wasp.sub}`, count: CLANS[0].count, bar: 1 },
+    { img: 'enemy-bat.png', name: FOES.bat.name, sub: `${FOES.bat.hp} HP · ${FOES.bat.sub}`, count: CLANS[1].count, bar: 1 },
+    { img: 'orb-moonpetal.png', name: FOES.mote.name, sub: `${FOES.mote.hp} HP · ${FOES.mote.sub}`, count: CLANS[2].count, bar: 1 },
+    { img: 'boss-thornqueen.png', name: 'Bosses', sub: '4500 HP · one every 5 waves', count: st.bossesFelled, bar: 0.45 },
   ];
-  for (const r of rows) {
-    const d = el('div', 'beast');
-    d.innerHTML = `<img src="assets/${r.art}" alt="${r.name}"><div class="hp"><div class="nm">${r.name}</div><div class="st">${r.hp} HP · ${r.key === 'boss' ? 'one every 5 waves' : 'swarms the grove'}</div><div class="bar pink"><i style="width:${r.key === 'boss' ? 22 : 64}%"></i></div></div><span class="kills">×${state.bestiary[r.key] ?? 0}</span>`;
-    best.appendChild(d);
+  $('hud-bestiary').innerHTML = rows.map((r) => `
+    <div class="beast">
+      <img src="assets/${r.img}" alt="${r.name}">
+      <div class="hp">
+        <div class="nm">${r.name}</div>
+        <div class="st">${r.sub}</div>
+        <div class="bar pink"><i style="width:${Math.round(r.bar * 100)}%"></i></div>
+      </div>
+      <span class="kills">×${r.count}</span>
+    </div>`).join('');
+  const nw = st.nextWave || {
+    title: `WAVE ${st.wave + 1} — ${waveName(st.wave + 1).toUpperCase()}`,
+    lines: [`×${10 + st.wave} thornwasps · 2 elites`, 'Elites drop double petals.'],
+  };
+  $('hud-nextwave').innerHTML = `<b>${nw.title}</b><br>${nw.lines.join('<br>')}`;
+  $('hud-upgrades').innerHTML = UPGRADES.map((u) => `
+    <span class="chip ${u.owned ? 'on' : 'off'}">${u.owned ? '✓ ' : ''}${u.name.toUpperCase()}</span>`).join('');
+  const weaponsBox = $('hud-weapons');
+  weaponsBox.style.display = 'flex';
+  weaponsBox.style.flexWrap = 'wrap';
+  weaponsBox.style.gap = '3px';
+  weaponsBox.innerHTML = WEAPONS.map((w) => `
+    <span class="chip ${w.owned ? 'on' : 'off'}">${w.owned ? '✓ ' : ''}${w.name.toUpperCase()}</span>`).join('');
+}
+
+/** Bottom strip: weapon table, grove log, score breakdown. */
+function paintBottom(st) {
+  const w = WEAPONS[st.weaponIndex] || WEAPONS[0];
+  $('hud-dmg').textContent = w.dmg;
+  $('hud-rate').textContent = `${w.rate.toFixed(1)}/s`;
+  $('hud-spread').textContent = `×${w.spread}`;
+  $('hud-range').textContent = w.range;
+  $('hud-graze-val').textContent = '+25';
+  $('ticker').innerHTML = st.ticker.map((line) => `<div class="ev">${line}</div>`).join('');
+  $('hud-br-kills').textContent = st.kills;
+  $('hud-br-graze').textContent = st.grazes;
+  $('hud-br-petals').textContent = st.petalsRun;
+  $('hud-br-boss').textContent = `+${fmt(st.bossBonus)}`;
+}
+
+/** Center banner: wave callouts and the boss HP bar. */
+function paintBanner(st) {
+  const banner = $('banner');
+  if (!st.banner) {
+    banner.classList.add('hidden');
+    return;
   }
-  // Upgrades chips (9 lantern upgrades).
-  const up = $('hud-upgrades');
-  up.replaceChildren();
-  UPGRADES.forEach(([n, on]) => {
-    up.appendChild(el('span', 'chip ' + (on ? 'on' : 'off'), (on ? '✓ ' : '○ ') + n));
-  });
-  // Enemy clans — one compact line each.
-  const cl = $('hud-clans');
-  cl.replaceChildren();
-  CLANS.forEach((c) => {
-    const d = el('div');
-    d.innerHTML = `<b>${c.name}</b> — ${c.leader} ×${c.count}`;
-    cl.appendChild(d);
-  });
-  // Weapons — chips like upgrades, plus the owned weapon's stats.
-  const wp = $('hud-weapons');
-  wp.replaceChildren();
-  const wchips = el('div', 'upgrades');
-  WEAPONS.forEach((w) => {
-    wchips.appendChild(el('span', 'chip ' + (w.owned ? 'on' : 'off'), (w.owned ? '✓ ' : '○ ') + w.short));
-  });
-  wp.appendChild(wchips);
-  // Missions (first six trials as the live mission list).
-  const mis = $('hud-missions');
-  mis.replaceChildren();
-  TRIALS.slice(0, 6).forEach((t, i) => {
-    const done = state.trialsDone.has(i);
-    const d = el('div', 'mission' + (done ? ' done' : ''));
-    d.innerHTML = `<span class="box">${done ? '✓' : ''}</span><span>${t.name}</span><span class="prog">+${t.reward}</span>`;
-    mis.appendChild(d);
-  });
-}
-
-/** Per-frame HUD refresh. Cheap: only writes text when it changed. */
-const cache = new Map();
-function setText(id, v) {
-  if (cache.get(id) !== v) { cache.set(id, v); const n = $(id); if (n) n.textContent = v; }
-}
-function setWidth(id, pct) {
-  const key = id + pct;
-  if (cache.get(key) === pct) return;
-  cache.set(key, pct); const n = $(id); if (n) n.style.width = pct + '%';
-}
-
-export function updateHud(state, moth) {
-  setText('hud-wave', String(state.wave));
-  setText('hud-score', fmt(state.score));
-  setText('hud-best', fmt(Math.max(state.best, state.score)));
-  const mm = Math.floor(state.time / 60), ss = Math.floor(state.time % 60);
-  setText('hud-time', `${mm}:${String(ss).padStart(2, '0')}`);
-  setWidth('hud-fuel', Math.max(0, Math.round(state.fuel)));
-  setText('hud-fuel-txt', `${Math.max(0, Math.round(state.fuel))}% — feed it moonpetals`);
-  setText('hud-combo', '×' + state.combo);
-  setWidth('hud-combo-bar', Math.min(100, state.combo * 10));
-  setText('hud-graze', `${state.grazes} grazes · best ×${state.bestCombo || state.combo}`);
-  setText('hud-grove', state.groveName);
-  setText('hud-moth', `${state.mothDef.name} · Lv ${Math.min(9, 1 + Math.floor(state.wave / 5))}`);
-  setText('hud-nextgrove', `Next: ${GROVES[Math.min(GROVES.length - 1, Math.floor((state.wave - 1) / 5) + 1)].name} · wave ${Math.min(40, (Math.floor((state.wave - 1) / 5) + 1) * 5 + 1)}`);
-  setText('hud-br-kills', String(state.kills));
-  setText('hud-br-graze', String(state.grazes));
-  setText('hud-br-petals', String(state.petals));
-  setText('hud-br-boss', '+' + fmt((state.bestiary.boss || 0) * 1000));
-  setText('hud-mission-count', `${[...state.trialsDone].filter((i) => i < 6).length} / 6`);
-  setText('hud-petal-count', `${state.petals} / 12`);
-  setText('hud-kills', String(state.kills));
-  setText('hud-left', String(Math.max(0, state.waveLeft)));
-  setWidth('hud-wavebar', state.waveTotal ? Math.round(100 * (1 - state.waveLeft / state.waveTotal)) : 0);
-  // Lives icons.
-  const lives = $('hud-lives');
-  const want = 'L'.repeat(state.lives) + 'D'.repeat(Math.max(0, 3 - state.lives));
-  if (cache.get('lives') !== want) {
-    cache.set('lives', want);
-    lives.replaceChildren();
-    for (let i = 0; i < 3; i++) {
-      const img = document.createElement('img');
-      img.src = 'assets/moth-hero.png'; img.alt = 'life';
-      img.className = i < state.lives ? '' : 'dead';
-      lives.appendChild(img);
-    }
+  banner.classList.remove('hidden');
+  $('banner-big').textContent = st.banner.big;
+  $('banner-sub').textContent = st.banner.sub;
+  const bossBox = $('banner-boss');
+  if (st.banner.bossHp) {
+    bossBox.classList.remove('hidden');
+    $('hud-boss-hp').style.width = `${Math.max(0, Math.min(100, (st.banner.bossHp.hp / st.banner.bossHp.max) * 100))}%`;
+    $('hud-boss-txt').textContent = `${st.banner.bossHp.name} — ${fmt(st.banner.bossHp.hp)} / ${fmt(st.banner.bossHp.max)} HP`;
+  } else {
+    bossBox.classList.add('hidden');
   }
-  // Petal icons.
-  const petals = $('hud-petals');
-  const pwant = String(state.petals);
-  if (cache.get('petals') !== pwant) {
-    cache.set('petals', pwant);
-    [...petals.children].forEach((img, i) => { img.className = i < state.petals ? '' : 'off'; });
+  $('graze').classList.toggle('hidden', st.grazeFlash <= 0);
+}
+
+/** Title overlay: the 12-moth roster and the six trials tonight. */
+function paintTitle(st) {
+  $('hud-roster').innerHTML = MOTHS.map((m, i) => `
+    <div class="m${i === st.mothIndex ? ' sel' : ''}">
+      <span class="dot" style="background:${m.color};color:${m.color}"></span>
+      <div><b>${m.name}</b><div style="font-size:10px;color:#8fa3c8">${m.blurb}</div></div>
+    </div>`).join('');
+  $('hud-trials-title').innerHTML = TRIALS.map((t) => `
+    <div class="t">
+      <span>${t.done ? '✓' : '○'} ${t.name} — ${t.desc}</span>
+      <span class="rw">+${t.reward}</span>
+    </div>`).join('');
+  $('title-best').textContent = fmt(st.best);
+}
+
+/** Game-over overlay: run stats, wave history, bestiary. */
+function paintOver(st) {
+  $('over-score').textContent = fmt(st.score);
+  const sub = document.querySelector('#over-screen h2');
+  if (sub && st.felledBy) {
+    sub.textContent = `Wave ${st.wave} · ${GROVES[st.groveIndex].name} · felled by the ${st.felledBy}`;
   }
-  // Boss bar.
-  const bossBar = $('banner-boss');
-  if (state.boss) {
-    bossBar.classList.remove('hidden');
-    setWidth('hud-boss-hp', Math.max(0, Math.round(100 * state.bossHp / state.bossMax)));
-    setText('hud-boss-txt', `${state.bossName} — ${fmt(Math.max(0, state.bossHp))} / ${fmt(state.bossMax)} HP`);
-  } else bossBar.classList.add('hidden');
+  const acc = st.shotsFired > 0 ? Math.round((st.shotsHit / st.shotsFired) * 100) : 0;
+  const rows = [
+    ['Waves reached', `Wave ${st.wave} / ${TOTAL_WAVES}`],
+    ['Foes felled', `${st.kills}`],
+    ['Grazes', `${st.grazes}`],
+    ['Moonpetals', `${st.petalsRun} / ${PETAL_MAX}`],
+    ['Best combo', `×${st.comboBest}`],
+    ['Accuracy', `${acc}% (${st.shotsHit}/${st.shotsFired})`],
+    ['Time alive', fmtTime(st.timeSec)],
+    ['Felled by', `Felled by the ${st.felledBy || 'dark'}`],
+  ];
+  $('over-stats').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+  $('over-waves').innerHTML = st.waveHistory.map((w) => `
+    <tr><td>Wave ${w.wave}</td><td>${fmt(w.score)} · ${w.down} down · ${w.petals} petals</td></tr>`).join('');
+  $('over-bestiary').innerHTML = [
+    `Thornwasps ×${CLANS[0].count}`,
+    `Sporebats ×${CLANS[1].count}`,
+    `Spore motes ×${CLANS[2].count}`,
+    `Bosses ×${st.bossesFelled} / 8`,
+    `The grove keeps your best: ${fmt(Math.max(st.best, st.score))}`,
+  ].join('<br>');
 }
 
-/** Push one event line into the grove log (keeps the last 3). */
-export function logEvent(state, html) {
-  state.log.unshift(html);
-  state.log = state.log.slice(0, 3);
-  $('ticker').innerHTML = state.log.map((l) => `<div class="ev">${l}</div>`).join('');
-}
-
-/** Big centre banner. */
-export function showBanner(big, sub, ms) {
-  $('banner-big').textContent = big;
-  $('banner-sub').textContent = sub || '';
-  $('banner').classList.remove('hidden');
-  if (ms) setTimeout(() => $('banner').classList.add('hidden'), ms);
-}
-export function hideBanner() { $('banner').classList.add('hidden'); }
-
-/** Graze flash. */
-export function showGraze() {
-  const g = $('graze');
-  g.classList.remove('hidden');
-  setTimeout(() => g.classList.add('hidden'), 450);
+/** Drive every panel from the state. Call after any state change. */
+export function refreshHUD(st) {
+  paintTopbar(st);
+  paintLeftRail(st);
+  paintRightRail(st);
+  paintBottom(st);
+  paintBanner(st);
+  paintTitle(st);
+  if (st.mode === 'over') paintOver(st);
+  $('title-screen').classList.toggle('hidden', st.mode !== 'title');
+  $('over-screen').classList.toggle('hidden', st.mode !== 'over');
+  $('stage').classList.toggle('overlay-mode', st.mode === 'title' || st.mode === 'over');
 }
