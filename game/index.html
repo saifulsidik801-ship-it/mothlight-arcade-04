@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOTHLIGHT v4 — Keeper of the Last Lantern</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="stage" class="overlay-mode">
+  <canvas id="scene"></canvas>
+
+  <!-- ======= TOP BAR: score, wave, time, fuel, lives, combo ======= -->
+  <div id="topbar">
+    <div class="cell"><div id="logo">MOTHLIGHT<small>KEEPER OF THE LAST LANTERN</small></div></div>
+    <div class="cell"><span class="lbl">Wave</span><span class="val"><span id="hud-wave">3</span><small> / 40</small></span></div>
+    <div class="cell"><span class="lbl">Score</span><span class="val gold" id="hud-score">7,925</span></div>
+    <div class="cell"><span class="lbl">Best</span><span class="val" id="hud-best">7,925</span></div>
+    <div class="cell"><span class="lbl">Time</span><span class="val" id="hud-time">2:47</span></div>
+    <div class="cell"><span class="lbl">Lantern fuel</span><div class="bar" id="fuelbar"><i id="hud-fuel" style="width:68%"></i></div><span class="lbl" id="hud-fuel-txt">68% — feed it moonpetals</span></div>
+    <div class="cell"><span class="lbl">Lives</span><span class="lives" id="hud-lives"></span></div>
+    <div class="cell"><span class="lbl">Combo</span><span class="val pink" id="hud-combo">×7</span><div class="bar pink" id="combobar"><i id="hud-combo-bar" style="width:70%"></i></div><span class="lbl" id="hud-graze">37 grazes · best ×11</span></div>
+    <div class="cell"><span class="lbl">Grove</span><span class="val" style="font-size:15px" id="hud-grove">Moonpetal Grove</span><span class="lbl" id="hud-moth">Ember Moth · Lv 3</span><span class="lbl" id="hud-nextgrove">Next: Spore Hollow · wave 6</span></div>
+  </div>
+
+  <!-- ======= LEFT RAIL: missions, moonpetals, trials ======= -->
+  <div id="rail-left">
+    <div class="panel">
+      <h3>Missions <span class="tag" id="hud-mission-count">4 / 6</span></h3>
+      <div id="hud-missions"></div>
+    </div>
+    <div class="panel">
+      <h3>Moonpetals <span class="tag" id="hud-petal-count">7 / 12</span></h3>
+      <div class="petals" id="hud-petals"></div>
+    </div>
+    <div class="panel">
+      <h3>Trials <span class="tag">3 / 24</span></h3>
+      <div id="hud-trials" style="font-size:11.5px;line-height:1.55"></div>
+      <div class="bar green" style="margin-top:5px"><i style="width:12%"></i></div>
+    </div>
+    <div class="panel">
+      <h3>Wave progress</h3>
+      <div class="bar cyan"><i id="hud-wavebar" style="width:64%"></i></div>
+      <div style="font-size:11px;margin-top:4px"><span class="gold num" id="hud-kills">18</span> down · <span class="num" id="hud-left">10</span> left this wave</div>
+    </div>
+    <div class="panel">
+      <h3>Enemy clans <span class="tag">3 clans</span></h3>
+      <div id="hud-clans" style="font-size:11.5px;line-height:1.55"></div>
+    </div>
+  </div>
+
+  <!-- ======= RIGHT RAIL: bestiary, next wave, upgrades ======= -->
+  <div id="rail-right">
+    <div class="panel">
+      <h3>Bestiary <span class="tag">4 seen</span></h3>
+      <div id="hud-bestiary"></div>
+    </div>
+    <div class="panel">
+      <h3>Next wave</h3>
+      <div class="nextwave" id="hud-nextwave"><b>WAVE 4 — WASP SWARM</b><br>×14 thornwasps · 2 elites<br>Elites drop double petals.</div>
+    </div>
+    <div class="panel">
+      <h3>Lantern upgrades</h3>
+      <div class="upgrades" id="hud-upgrades"></div>
+    </div>
+    <div class="panel">
+      <h3>Weapons <span class="tag">1 / 5 owned</span></h3>
+      <div id="hud-weapons" style="font-size:11.5px;line-height:1.55"></div>
+    </div>
+  </div>
+
+  <!-- ======= BOTTOM STRIP: weapon table, ticker, keys ======= -->
+  <div id="bottombar">
+    <div class="panel">
+      <h3>Weapon — Moonbolt</h3>
+      <table class="weap"><tr><th>DMG</th><th>RATE</th><th>SPREAD</th><th>RANGE</th><th>GRAZE</th></tr>
+      <tr><td class="gold" id="hud-dmg">12</td><td id="hud-rate">6.2/s</td><td id="hud-spread">×3</td><td id="hud-range">420</td><td class="green" id="hud-graze-val">+25</td></tr></table>
+    </div>
+    <div class="panel" style="flex:1.6">
+      <h3>Grove log</h3>
+      <div id="ticker"></div>
+    </div>
+    <div class="panel">
+      <h3>Controls</h3>
+      <div class="keys"><b>WASD</b>/<b>←→↑↓</b> move · <b>mouse</b> aim<br><b>SPACE</b>/<b>click</b> fire · <b>SHIFT</b> dash · <b>P</b> pause<br><b>1–9</b> moth · <b>M</b> mute · <b>R</b> restart</div>
+    </div>
+    <div class="panel">
+      <h3>Score breakdown</h3>
+      <div style="font-size:11.5px;line-height:1.55">Kills <span class="gold" id="hud-br-kills">143</span> · Grazes <span class="green" id="hud-br-graze">37</span><br>Petals <span class="cyan" id="hud-br-petals">11</span> · Boss bonus <span class="pink" id="hud-br-boss">+2,000</span></div>
+    </div>
+  </div>
+
+  <!-- ======= CENTER BANNERS ======= -->
+  <div id="banner" class="hidden"><div class="big" id="banner-big"></div><div class="sub" id="banner-sub"></div>
+    <div class="bossbar hidden" id="banner-boss"><div class="bar pink"><i id="hud-boss-hp" style="width:100%"></i></div>
+    <div style="font-size:11px;color:#ff5fd2;font-weight:700;margin-top:3px" id="hud-boss-txt"></div></div>
+  </div>
+  <div id="graze" class="hidden">GRAZE! +25</div>
+
+  <!-- ======= TITLE OVERLAY ======= -->
+  <div class="overlay" id="title-screen">
+    <div class="card">
+      <h1>MOTHLIGHT</h1>
+      <h2>Keeper of the Last Lantern · 40 waves · 8 bosses · 6 groves · 12 moths · 24 trials · 3 clans · 9 upgrades · 5 weapons</h2>
+      <div class="cols">
+        <div class="panel">
+          <h3>Choose your moth <span class="tag">12 lantern moths</span></h3>
+          <div class="roster" id="hud-roster"></div>
+          <div style="font-size:11px;color:#8fa3c8;margin-top:6px">Each moth flies differently: Ember is balanced, Frost is fast, Thorn hits hardest. Press <b>1–9</b>, <b>0</b>, <b>-</b>, <b>=</b> to pick.</div>
+        </div>
+        <div class="panel">
+          <h3>How to play</h3>
+          <div style="font-size:12.5px;line-height:1.65">Gather <span class="gold"><b>moonpetals</b></span> to keep the lantern lit. Blast <span class="pink"><b>thornwasps</b></span> and <span class="cyan"><b>sporebats</b></span> before they touch the light.<br>Graze them <b>CLOSE</b> for bonus points — risk feeds the combo. Dash through bullets with <b>SHIFT</b>.<br>Every 5th wave a <b>boss</b> wakes. Survive all <b>40 waves</b> to relight the grove.</div>
+          <h3 style="margin-top:8px">Trials tonight <span class="tag">24</span></h3>
+          <div class="trials" id="hud-trials-title"></div>
+        </div>
+        <div class="panel">
+          <h3>Last run</h3>
+          <table class="stats">
+            <tr><td>Best score</td><td id="title-best">7,925</td></tr>
+            <tr><td>Best wave</td><td>Wave 11</td></tr>
+            <tr><td>Bosses felled</td><td>2 / 8</td></tr>
+            <tr><td>Trials cleared</td><td>3 / 24</td></tr>
+            <tr><td>Moths unlocked</td><td>12 / 12</td></tr>
+            <tr><td>Petals gathered</td><td>312</td></tr>
+          </table>
+          <div style="font-size:11px;color:#8fa3c8;margin-top:6px">A new grove opens every 5 waves. The lantern never forgives an empty tank.</div>
+        </div>
+      </div>
+      <div class="press">PRESS SPACE OR CLICK TO BEGIN</div>
+      <div class="strips">
+        <div class="strip bossroster"><b>BOSS ROSTER</b>
+          <span class="boss"><img src="assets/boss-thornqueen.png" alt="Thorn Queen"><i>Thorn Queen · 1,500 HP · wave 10</i></span>
+          <span class="boss"><img src="assets/boss-gloomshroom.png" alt="Gloomshroom"><i>Gloomshroom · 900 HP · wave 5</i></span>
+          <span class="boss"><img src="assets/boss-motheater.jpg" alt="Moth-Eater"><i>Moth-Eater · 4,500 HP · wave 30</i></span>
+        </div>
+        <div class="strip"><b>6 GROVES</b> <span>Moonpetal Grove · Spore Hollow · Thorn Thicket · Lantern Fen · Gloomwood · Ember Canopy</span></div>
+        <div class="strip"><b>8 BOSSES</b> <span>Gloomshroom · Thorn Queen · Spore Mother · Bat Baron · Wasp King · Moth-Eater · Lantern Leech · The Hollow King</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======= GAME OVER OVERLAY ======= -->
+  <div class="overlay hidden" id="over-screen">
+    <div class="card">
+      <h1 style="color:#ff6b6b;text-shadow:0 0 26px rgba(255,107,107,.6)">THE LIGHT GOES OUT</h1>
+      <h2>Wave 11 · Gloomwood · felled by the Thorn Queen</h2>
+      <div class="finalscore"><small>FINAL SCORE</small><span id="over-score">7,925</span></div>
+      <div class="cols" style="margin-top:12px">
+        <div class="panel">
+          <h3>Run stats</h3>
+          <table class="stats" id="over-stats"></table>
+        </div>
+        <div class="panel">
+          <h3>Wave history</h3>
+          <table class="stats" id="over-waves"></table>
+        </div>
+        <div class="panel">
+          <h3>Bestiary</h3>
+          <div id="over-bestiary" style="font-size:12px;line-height:1.6"></div>
+        </div>
+      </div>
+      <div class="press">PRESS R TO FLY AGAIN</div>
+      <div class="strips">
+        <div class="strip"><b>MEDALS EARNED</b> <span>★ First Light · ★ Petal Picker · ★ Combo ×10 &nbsp;—&nbsp; next: Grazer (7/10) · Boss hunter (2/3)</span></div>
+        <div class="strip"><b>NEXT RUN</b> <span>Frost Moth · +25% speed · Spore Hollow · wave 6 · the lantern remembers your best: 7,925</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
